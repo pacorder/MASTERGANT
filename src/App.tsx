@@ -5,7 +5,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { ExportModal } from './components/ExportModal';
-import { GanttWorkspace } from './components/GanttWorkspace';
+import { GanttWorkspace, type FocusScrollRequest } from './components/GanttWorkspace';
 import { ImportBackupModal } from './components/ImportBackupModal';
 import { KpiStrip } from './components/KpiStrip';
 import { NewProjectModal } from './components/NewProjectModal';
@@ -60,6 +60,7 @@ export default function App() {
 
   // Modals & Drawers
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
+  const [focusScrollRequest, setFocusScrollRequest] = useState<FocusScrollRequest | null>(null);
   const [newTaskState, setNewTaskState] = useState<{
     phaseId?: string;
     isMilestone?: boolean;
@@ -159,11 +160,30 @@ export default function App() {
     );
   };
 
+  const triggerScrollToDate = (isoDate: string, taskId?: string) => {
+    setFocusScrollRequest({
+      isoDate,
+      taskId,
+      nonce: Date.now() + Math.random(),
+    });
+  };
+
+  const handleSelectTask = (taskId: string) => {
+    setSelectedTaskId(taskId);
+    const task = activeProject?.tasks.find((t) => t.id === taskId);
+    if (task) {
+      triggerScrollToDate(task.startDate, task.id);
+    }
+  };
+
   const handleUpdateTask = (taskId: string, patch: Partial<GanttTask>) => {
     updateActiveProject((proj) => ({
       ...proj,
       tasks: proj.tasks.map((t) => (t.id === taskId ? { ...t, ...patch } : t)),
     }));
+    if (patch.startDate && selectedTaskId === taskId) {
+      triggerScrollToDate(patch.startDate, taskId);
+    }
   };
 
   const handleDeleteTask = (taskId: string) => {
@@ -283,6 +303,7 @@ export default function App() {
       projectSnapshot: activeProject,
     });
     updateActiveProject((proj) => shiftProjectStartDate(proj, newStartDate));
+    triggerScrollToDate(newStartDate);
   };
 
   const handleCreateProject = (data: {
@@ -382,10 +403,12 @@ export default function App() {
             <GanttWorkspace
               project={activeProject}
               todayIso={todayIso}
+              selectedTaskId={selectedTaskId}
+              focusScrollRequest={focusScrollRequest}
               onUpdateTask={handleUpdateTask}
               onDeleteTask={handleDeleteTask}
               onDeletePhase={handleDeletePhase}
-              onSelectTask={setSelectedTaskId}
+              onSelectTask={handleSelectTask}
               onOpenNewTask={(phaseId, isMilestone, startDate) =>
                 setNewTaskState({ phaseId, isMilestone, startDate })
               }
@@ -428,6 +451,10 @@ export default function App() {
           todayIso={todayIso}
           onUpdate={handleUpdateTask}
           onDelete={handleDeleteTask}
+          onJumpToDate={(isoDate) => {
+            triggerScrollToDate(isoDate, selectedTask.id);
+            setSelectedTaskId(null);
+          }}
           onClose={() => setSelectedTaskId(null)}
         />
       )}

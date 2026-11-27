@@ -6,6 +6,7 @@ import {
   computePhaseProgress,
   computeProjectSummary,
   computeResizedTask,
+  computeScrollLeftForDate,
   computeTaskStatus,
   extractTemplateFromProject,
   generateMarkdownBackup,
@@ -299,3 +300,14 @@ test('shiftProjectStartDate shifts project startDate and all tasks & milestones 
   assert.equal(shiftProjectStartDate(officeProj, origStart), officeProj);
   assert.equal(shiftProjectStartDate(officeProj, 'not-a-date'), officeProj);
 });
+
+test('computeScrollLeftForDate positions target date accurately and clamps to zero', () => {
+  // 20 days after timelineStart at 34px/day = 680px, minus 48px leading padding = 632px
+  assert.equal(computeScrollLeftForDate('2026-11-02', '2026-11-22', 34, 48), 632);
+  // Same date at 18px/day = 360px - 48px = 312px
+  assert.equal(computeScrollLeftForDate('2026-11-02', '2026-11-22', 18, 48), 312);
+  // Target at or near timelineStart clamps cleanly to 0
+  assert.equal(computeScrollLeftForDate('2026-11-02', '2026-11-02', 34, 48), 0);
+  assert.equal(computeScrollLeftForDate('2026-11-02', '2026-10-30', 34, 48), 0);
+});
+

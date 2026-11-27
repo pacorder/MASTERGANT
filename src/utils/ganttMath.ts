@@ -244,9 +244,9 @@ export function getTimelineBounds(project: FitoutProject, todayIso: string): Tim
     if (end > maxDate) maxDate = end;
   }
 
-  // Add breathing margin: 3 days before, 7 days after
+  // Add breathing margin: 3 days before, 21 days after so late tasks can scroll cleanly into view
   const timelineStart = addDays(minDate, -3);
-  const timelineEnd = addDays(maxDate, 7);
+  const timelineEnd = addDays(maxDate, 21);
   const totalDays = Math.max(21, diffDays(timelineStart, timelineEnd) + 1);
 
   return { timelineStart, timelineEnd, totalDays };
@@ -726,5 +726,20 @@ export function shiftProjectStartDate(
       startDate: addDays(task.startDate, deltaDays),
     })),
   };
+}
+
+/**
+ * Computes the horizontal scrollLeft offset inside the split Gantt container
+ * so that `targetIso` appears near the left edge of the timeline pane (just
+ * to the right of the sticky task table), clamped to >= 0.
+ */
+export function computeScrollLeftForDate(
+  timelineStartIso: string,
+  targetIso: string,
+  dayWidth: number,
+  leadingPaddingPx = 48
+): number {
+  const daysFromStart = diffDays(timelineStartIso, targetIso);
+  return Math.max(0, daysFromStart * dayWidth - leadingPaddingPx);
 }
 

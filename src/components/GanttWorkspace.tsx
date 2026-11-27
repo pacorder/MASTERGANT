@@ -5,6 +5,7 @@ import {
   ChevronRight,
   Diamond,
   GripVertical,
+  LocateFixed,
   Plus,
   Search,
   SlidersHorizontal,
@@ -23,6 +24,7 @@ import {
   computeDraggedDates,
   computePhaseProgress,
   computeResizedTask,
+  computeScrollLeftForDate,
   computeTaskStatus,
   diffDays,
   formatFullDateEs,
@@ -33,9 +35,17 @@ import {
 } from '../utils/ganttMath';
 import { StatusIndicator } from './StatusBadge';
 
+export interface FocusScrollRequest {
+  isoDate: string;
+  taskId?: string;
+  nonce: number;
+}
+
 interface GanttWorkspaceProps {
   project: FitoutProject;
   todayIso: string;
+  selectedTaskId?: string | null;
+  focusScrollRequest?: FocusScrollRequest | null;
   onUpdateTask: (taskId: string, patch: Partial<GanttTask>) => void;
   onDeleteTask: (taskId: string) => void;
   onDeletePhase: (phaseId: string) => void;
@@ -64,6 +74,8 @@ const PHASE_HEIGHT = 36;
 export function GanttWorkspace({
   project,
   todayIso,
+  selectedTaskId,
+  focusScrollRequest,
   onUpdateTask,
   onDeleteTask,
   onDeletePhase,
@@ -87,9 +99,11 @@ export function GanttWorkspace({
   const [dragOverPhaseId, setDragOverPhaseId] = useState<string | null>(null);
   const [startPopoverOpen, setStartPopoverOpen] = useState(false);
   const [draftProjectStart, setDraftProjectStart] = useState(project.startDate);
+  const [highlightedTaskId, setHighlightedTaskId] = useState<string | null>(null);
 
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const startPopoverRef = useRef<HTMLDivElement>(null);
+  const lastHandledScrollNonceRef = useRef<number | null>(null);
 
   useEffect(() => {
     setDraftProjectStart(project.startDate);
@@ -146,6 +160,58 @@ export function GanttWorkspace({
 
   const todayOffsetDays = diffDays(bounds.timelineStart, todayIso);
   const timelinePixelWidth = bounds.totalDays * dayWidth;
+
+  useEffect(() => {
+    if (!focusScrollRequest) return;
+    if (lastHandledScrollNonceRef.current === focusScrollRequest.nonce) return;
+    lastHandledScrollNonceRef.current = focusScrollRequest.nonce;
+
+    const container = scrollContainerRef.current;
+    if (!container) return;
+
+    const targetLeft = computeScrollLeftForDate(
+      bounds.timelineStart,
+      focusScrollRequest.isoDate,
+      dayWidth,
+      48
+    );
+
+    let targetTop: number | undefined;
+    if (focusScrollRequest.taskId) {
+      setHighlightedTaskId(focusScrollRequest.taskId);
+      const targetEl =
+        container.querySelector(`[data-testid="gantt-bar-${focusScrollRequest.taskId}"]`) ??
+        container.querySelector(`[data-testid="gantt-milestone-${focusScrollRequest.taskId}"]`);
+      if (targetEl instanceof HTMLElement) {
+        const containerRect = container.getBoundingClientRect();
+        const elRect = targetEl.getBoundingClientRect();
+        const stickyHeaderBottom = containerRect.top + 52;
+        if (elRect.top < stickyHeaderBottom || elRect.bottom > containerRect.bottom - 8) {
+          const offsetInsideScroll = elRect.top - containerRect.top + container.scrollTop;
+          targetTop = Math.max(0, offsetInsideScroll - container.clientHeight / 2);
+        }
+      }
+    }
+
+    container.scrollTo({
+      left: targetLeft,
+      ...(targetTop !== undefined ? { top: targetTop } : {}),
+      behavior: 'smooth',
+    });
+
+    if (!focusScrollRequest.taskId) return;
+    const timer = window.setTimeout(() => {
+      setHighlightedTaskId((prev) => (prev === focusScrollRequest.taskId ? null : prev));
+    }, 2200);
+    return () => window.clearTimeout(timer);
+  }, [focusScrollRequest, bounds.timelineStart, dayWidth]);
+
+  const handleScrollToToday = () => {
+    const container = scrollContainerRef.current;
+    if (!container) return;
+    const targetLeft = computeScrollLeftForDate(bounds.timelineStart, todayIso, dayWidth, 120);
+    container.scrollTo({ left: targetLeft, behavior: 'smooth' });
+  };
 
   const sortedPhases = useMemo(
     () => [...project.phases].sort((a, b) => a.order - b.order),
@@ -527,6 +593,16 @@ export function GanttWorkspace({
               </div>
             )}
           </div>
+          <button
+            type="button"
+            data-testid="scroll-to-today"
+            onClick={handleScrollToToday}
+            title="Centrar el cronograma en la fecha de hoy"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-md transition-colors whitespace-nowrap shrink-0"
+          >
+            <LocateFixed className="w-3.5 h-3.5 text-red-600 dark:text-red-400 shrink-0" aria-hidden="true" />
+            <span>Hoy</span>
+          </button>
         </div>
 
         {/* Drag-and-drop Milestone Token & Add Task */}
@@ -557,11 +633,15 @@ export function GanttWorkspace({
       {/* Main Split Gantt Canvas */}
       <div className="flex-1 overflow-y-auto overflow-x-hidden flex flex-col lg:flex-row min-h-0">
         {/* Unified Horizontal Wrapper for Table + Timeline */}
-        <div ref={scrollContainerRef} className="flex-1 overflow-auto gantt-scroll flex bg-white dark:bg-slate-900">
+        <div
+          ref={scrollContainerRef}
+          data-testid="gantt-scroll-container"
+          className="flex-1 overflow-auto gantt-scroll flex bg-white dark:bg-slate-900"
+        >
           {/* LEFT PANE: Task & Real-time Progress Table */}
-          <div className="w-[240px] sm:w-[340px] md:w-[450px] shrink-0 border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 md:sticky md:left-0 z-20 flex flex-col">
+          <div className="w-[240px] sm:w-[340px] md:w-[450px] shrink-0 self-start min-h-full border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 md:sticky md:left-0 z-30 flex flex-col">
             {/* Table Header */}
-            <div className="h-12 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/95 px-3 flex items-center text-xs font-semibold text-slate-600 dark:text-slate-300 sticky top-0 z-30">
+            <div className="h-12 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/95 px-3 flex items-center text-xs font-semibold text-slate-600 dark:text-slate-300 sticky top-0 z-40">
               <span className="flex-1 min-w-0">Partida / Fase</span>
               <span className="w-16 text-right hidden md:block pr-2">Fechas</span>
               <span className="w-24 text-center">Avance real</span>
@@ -569,7 +649,7 @@ export function GanttWorkspace({
             </div>
 
             {/* Table Rows */}
-            <div className="divide-y divide-slate-100 dark:divide-slate-800">
+            <div>
               {sortedPhases.map((phase) => {
                 const phaseTasks = filteredTasksByPhase.get(phase.id) ?? [];
                 const phaseProgress = computePhaseProgress(project.tasks, phase.id);
@@ -936,10 +1016,14 @@ export function GanttWorkspace({
                                 }`}
                               >
                                 <div
-                                  className={`w-[18px] h-[18px] rotate-45 border-2 shadow-xs transition-colors ${
+                                  className={`w-[18px] h-[18px] rotate-45 border-2 shadow-xs transition-all ${
                                     task.progress >= 100
                                       ? 'bg-emerald-600 border-emerald-800 dark:bg-emerald-500 dark:border-emerald-300'
                                       : 'bg-amber-500 border-amber-700 dark:border-amber-300 group-hover:bg-amber-400'
+                                  } ${
+                                    highlightedTaskId === task.id || selectedTaskId === task.id
+                                      ? 'ring-2 ring-blue-600 dark:ring-blue-400 ring-offset-2 dark:ring-offset-slate-900 scale-110'
+                                      : ''
                                   }`}
                                 />
                                 <span className="text-[11px] font-medium text-slate-700 dark:text-slate-200 whitespace-nowrap bg-white/90 dark:bg-slate-900/90 px-1.5 py-0.5 rounded border border-slate-200/80 dark:border-slate-700 shadow-2xs">
@@ -970,7 +1054,11 @@ export function GanttWorkspace({
                                 }}
                                 style={{ left: barLeft, width: barWidth }}
                                 className={`absolute h-6 rounded border ${colors.track} cursor-grab active:cursor-grabbing group flex items-center overflow-visible transition-shadow ${
-                                  geom.isDragging ? 'shadow-md ring-2 ring-blue-600/30 z-20' : 'hover:shadow-xs z-10'
+                                  geom.isDragging
+                                    ? 'shadow-md ring-2 ring-blue-600/30 z-20'
+                                    : highlightedTaskId === task.id || selectedTaskId === task.id
+                                    ? 'ring-2 ring-blue-600 dark:ring-blue-400 ring-offset-1 dark:ring-offset-slate-900 shadow-md z-20'
+                                    : 'hover:shadow-xs z-10'
                                 }`}
                               >
                                 {/* Progress Fill */}

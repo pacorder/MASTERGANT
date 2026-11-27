@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Diamond, Trash2, X } from 'lucide-react';
+import { Diamond, LocateFixed, Trash2, X } from 'lucide-react';
 import type { GanttTask, ProjectPhase } from '../types/gantt';
 import {
   clampProgress,
@@ -15,6 +15,7 @@ interface TaskInspectorModalProps {
   todayIso: string;
   onUpdate: (taskId: string, patch: Partial<GanttTask>) => void;
   onDelete: (taskId: string) => void;
+  onJumpToDate: (isoDate: string) => void;
   onClose: () => void;
 }
 
@@ -24,6 +25,7 @@ export function TaskInspectorModal({
   todayIso,
   onUpdate,
   onDelete,
+  onJumpToDate,
   onClose,
 }: TaskInspectorModalProps) {
   const [nameError, setNameError] = useState(false);
@@ -196,6 +198,25 @@ export function TaskInspectorModal({
                 className="w-full px-2.5 py-2 text-xs font-mono tabular-nums bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-slate-700 rounded-md disabled:bg-slate-100 dark:disabled:bg-slate-800/50 disabled:text-slate-400 dark:disabled:text-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
               />
             </div>
+          </div>
+
+          {/* Jump to activity date on Gantt */}
+          <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-md bg-blue-50/70 dark:bg-blue-950/40 border border-blue-200/80 dark:border-blue-800/70">
+            <span className="text-[11px] text-slate-600 dark:text-slate-300">
+              Ubicación:{' '}
+              <strong className="font-mono tabular-nums text-slate-900 dark:text-slate-100">
+                {formatFullDateEs(task.startDate)}
+              </strong>
+            </span>
+            <button
+              type="button"
+              data-testid="inspector-jump-to-day"
+              onClick={() => onJumpToDate(task.startDate)}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium text-blue-700 dark:text-blue-300 bg-white dark:bg-slate-900 border border-blue-200 dark:border-blue-700 hover:bg-blue-50 dark:hover:bg-blue-900/50 rounded-md transition-colors shrink-0"
+            >
+              <LocateFixed className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Ir a este día en el Gantt</span>
+            </button>
           </div>
 
           {/* Real-Time Progress */}
