@@ -1,4 +1,5 @@
 import type {
+  AiGanttChange,
   FitoutProject,
   GanttTask,
   ProgramTemplate,
@@ -252,8 +253,41 @@ export function getTimelineBounds(project: FitoutProject, todayIso: string): Tim
   return { timelineStart, timelineEnd, totalDays };
 }
 
+const MONTHS_FULL_ES = [
+  'Enero',
+  'Febrero',
+  'Marzo',
+  'Abril',
+  'Mayo',
+  'Junio',
+  'Julio',
+  'Agosto',
+  'Septiembre',
+  'Octubre',
+  'Noviembre',
+  'Diciembre',
+];
+
+const MONTHS_CAP_SHORT_ES = [
+  'Ene',
+  'Feb',
+  'Mar',
+  'Abr',
+  'May',
+  'Jun',
+  'Jul',
+  'Ago',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dic',
+];
+
 export interface WeekSpan {
   label: string;
+  shortLabel: string;
+  startIso: string;
+  endIso: string;
   startIndex: number;
   dayCount: number;
 }
@@ -267,13 +301,111 @@ export function buildWeekSpans(timelineStart: string, totalDays: number): WeekSp
     const chunk = Math.min(7, totalDays - idx);
     const startIso = addDays(timelineStart, idx);
     const endIso = addDays(timelineStart, idx + chunk - 1);
+    const startDt = parseISODate(startIso);
+    const endDt = parseISODate(endIso);
+    const sameMonth =
+      startDt.getUTCMonth() === endDt.getUTCMonth() &&
+      startDt.getUTCFullYear() === endDt.getUTCFullYear();
+    const shortLabel = sameMonth
+      ? `S${weekNum} · ${startDt.getUTCDate()}–${endDt.getUTCDate()} ${MONTHS_ES[endDt.getUTCMonth()] ?? ''}`
+      : `S${weekNum} · ${formatShortDateEs(startIso)}–${formatShortDateEs(endIso)}`;
+
     spans.push({
       label: `S${weekNum} · ${formatShortDateEs(startIso)} – ${formatShortDateEs(endIso)}`,
+      shortLabel,
+      startIso,
+      endIso,
       startIndex: idx,
       dayCount: chunk,
     });
     idx += chunk;
     weekNum += 1;
+  }
+
+  return spans;
+}
+
+export interface MonthSpan {
+  key: string;
+  label: string;
+  shortLabel: string;
+  monthLabel: string;
+  shortMonthLabel: string;
+  startIso: string;
+  endIso: string;
+  startIndex: number;
+  dayCount: number;
+}
+
+export function buildMonthSpans(timelineStart: string, totalDays: number): MonthSpan[] {
+  const spans: MonthSpan[] = [];
+  if (totalDays <= 0) return spans;
+
+  let idx = 0;
+  while (idx < totalDays) {
+    const startIso = addDays(timelineStart, idx);
+    const startDt = parseISODate(startIso);
+    const year = startDt.getUTCFullYear();
+    const month = startDt.getUTCMonth();
+
+    let count = 1;
+    while (idx + count < totalDays) {
+      const nextDt = parseISODate(addDays(timelineStart, idx + count));
+      if (nextDt.getUTCFullYear() !== year || nextDt.getUTCMonth() !== month) {
+        break;
+      }
+      count += 1;
+    }
+
+    const endIso = addDays(timelineStart, idx + count - 1);
+    const monthFull = MONTHS_FULL_ES[month] ?? '';
+    const monthShort = MONTHS_CAP_SHORT_ES[month] ?? '';
+
+    spans.push({
+      key: `${year}-${String(month + 1).padStart(2, '0')}`,
+      label: `${monthFull} ${year}`,
+      shortLabel: `${monthShort} ${year}`,
+      monthLabel: monthFull,
+      shortMonthLabel: monthShort,
+      startIso,
+      endIso,
+      startIndex: idx,
+      dayCount: count,
+    });
+    idx += count;
+  }
+
+  return spans;
+}
+
+export interface YearSpan {
+  label: string;
+  startIndex: number;
+  dayCount: number;
+}
+
+export function buildYearSpans(timelineStart: string, totalDays: number): YearSpan[] {
+  const spans: YearSpan[] = [];
+  if (totalDays <= 0) return spans;
+
+  let idx = 0;
+  while (idx < totalDays) {
+    const startDt = parseISODate(addDays(timelineStart, idx));
+    const year = startDt.getUTCFullYear();
+
+    let count = 1;
+    while (idx + count < totalDays) {
+      const nextDt = parseISODate(addDays(timelineStart, idx + count));
+      if (nextDt.getUTCFullYear() !== year) break;
+      count += 1;
+    }
+
+    spans.push({
+      label: String(year),
+      startIndex: idx,
+      dayCount: count,
+    });
+    idx += count;
   }
 
   return spans;
@@ -742,4 +874,129 @@ export function computeScrollLeftForDate(
   const daysFromStart = diffDays(timelineStartIso, targetIso);
   return Math.max(0, daysFromStart * dayWidth - leadingPaddingPx);
 }
+
+/**
+ * Safely applies AI-proposed schedule updates, additions, and deletions to a FitoutProject.
+ */
+export function applyAiGanttChanges(
+  project: FitoutProject,
+  changes: AiGanttChange[],
+  idPrefix = 'tk-ai'
+): {
+  project: FitoutProject;
+  appliedCount: number;
+  firstAffectedTaskId?: string;
+  firstAffectedStartDate?: string;
+} {
+  if (!Array.isArray(changes) || changes.length === 0) {
+    return { project, appliedCount: 0 };
+  }
+
+  const validPhaseIds = new Set(project.phases.map((ph) => ph.id));
+  const fallbackPhaseId = project.phases[0]?.id;
+  let nextTasks = project.tasks.map((t) => ({ ...t }));
+  let appliedCount = 0;
+  let firstAffectedTaskId: string | undefined;
+  let firstAffectedStartDate: string | undefined;
+
+  changes.forEach((change, index) => {
+    if (change.action === 'update' && change.taskId) {
+      const targetIndex = nextTasks.findIndex((t) => t.id === change.taskId);
+      if (targetIndex === -1) return;
+
+      const existing = nextTasks[targetIndex];
+      const nextIsMilestone =
+        typeof change.isMilestone === 'boolean' ? change.isMilestone : existing.isMilestone;
+      const nextStartDate =
+        change.startDate && isValidIsoDate(change.startDate)
+          ? change.startDate
+          : existing.startDate;
+      const nextDuration = nextIsMilestone
+        ? 1
+        : typeof change.durationDays === 'number' && Number.isFinite(change.durationDays)
+        ? Math.max(1, Math.min(180, Math.round(change.durationDays)))
+        : existing.durationDays;
+      const nextPhaseId =
+        change.phaseId && validPhaseIds.has(change.phaseId) ? change.phaseId : existing.phaseId;
+      const nextProgress =
+        typeof change.progress === 'number' ? clampProgress(change.progress) : existing.progress;
+
+      nextTasks[targetIndex] = {
+        ...existing,
+        name: change.taskName?.trim() ? change.taskName.trim() : existing.name,
+        phaseId: nextPhaseId,
+        startDate: nextStartDate,
+        durationDays: nextDuration,
+        progress: nextProgress,
+        isMilestone: nextIsMilestone,
+        assignee: change.assignee?.trim() ? change.assignee.trim() : existing.assignee,
+        notes: typeof change.notes === 'string' ? change.notes : existing.notes,
+      };
+      appliedCount += 1;
+      if (!firstAffectedTaskId) {
+        firstAffectedTaskId = existing.id;
+        firstAffectedStartDate = nextStartDate;
+      }
+      return;
+    }
+
+    if (change.action === 'add' && fallbackPhaseId && change.taskName?.trim()) {
+      const nextIsMilestone = Boolean(change.isMilestone);
+      const nextStartDate =
+        change.startDate && isValidIsoDate(change.startDate)
+          ? change.startDate
+          : project.startDate;
+      const nextDuration = nextIsMilestone
+        ? 1
+        : typeof change.durationDays === 'number' && Number.isFinite(change.durationDays)
+        ? Math.max(1, Math.min(180, Math.round(change.durationDays)))
+        : 5;
+      const nextPhaseId =
+        change.phaseId && validPhaseIds.has(change.phaseId) ? change.phaseId : fallbackPhaseId;
+      const newId = `${idPrefix}-${Date.now()}-${index}`;
+
+      nextTasks.push({
+        id: newId,
+        name: change.taskName.trim(),
+        phaseId: nextPhaseId,
+        startDate: nextStartDate,
+        durationDays: nextDuration,
+        progress: typeof change.progress === 'number' ? clampProgress(change.progress) : 0,
+        isMilestone: nextIsMilestone,
+        assignee: change.assignee?.trim() || 'Project Manager',
+        notes: change.notes?.trim() || undefined,
+        order: nextTasks.length,
+      });
+      appliedCount += 1;
+      if (!firstAffectedTaskId) {
+        firstAffectedTaskId = newId;
+        firstAffectedStartDate = nextStartDate;
+      }
+      return;
+    }
+
+    if (change.action === 'delete' && change.taskId) {
+      const before = nextTasks.length;
+      nextTasks = nextTasks.filter((t) => t.id !== change.taskId);
+      if (nextTasks.length < before) {
+        appliedCount += 1;
+      }
+    }
+  });
+
+  if (appliedCount === 0) {
+    return { project, appliedCount: 0 };
+  }
+
+  return {
+    project: {
+      ...project,
+      tasks: nextTasks.map((t, idx) => ({ ...t, order: idx })),
+    },
+    appliedCount,
+    firstAffectedTaskId,
+    firstAffectedStartDate,
+  };
+}
+
 

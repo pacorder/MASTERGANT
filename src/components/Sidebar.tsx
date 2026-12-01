@@ -1,6 +1,7 @@
 import { CalendarRange, FolderKanban, Layers, Plus, Trash2, Upload } from 'lucide-react';
 import type { FitoutProject } from '../types/gantt';
 import { computeProjectSummary } from '../utils/ganttMath';
+import { BrandIcon } from './BrandIcon';
 
 export type AppSection = 'gantt' | 'templates';
 
@@ -34,11 +35,14 @@ export function Sidebar({
   const content = (
     <aside className="w-56 shrink-0 bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 flex flex-col h-full select-none transition-colors">
       {/* Brand Wordmark */}
-      <div className="h-14 px-5 flex items-center justify-between border-b border-slate-200 dark:border-slate-800">
-        <span className="font-display text-lg font-bold tracking-tight text-slate-900 dark:text-white whitespace-nowrap">
-          CronoFit
-        </span>
-        <span className="text-xs text-slate-400 dark:text-slate-500 font-mono">Fit-Out PM</span>
+      <div className="h-14 px-4 flex items-center justify-between border-b border-slate-200 dark:border-slate-800">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <BrandIcon className="w-7 h-7 shrink-0" />
+          <span className="font-display text-lg font-bold tracking-tight text-slate-900 dark:text-white whitespace-nowrap">
+            CronoFit
+          </span>
+        </div>
+        <span className="text-[11px] text-slate-400 dark:text-slate-500 font-mono shrink-0">Fit-Out PM</span>
       </div>
 
       {/* Primary Workspace Navigation */}

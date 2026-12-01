@@ -4,6 +4,7 @@
  */
 
 import { useEffect, useMemo, useState } from 'react';
+import { AiAssistantDrawer } from './components/AiAssistantDrawer';
 import { ExportModal } from './components/ExportModal';
 import { GanttWorkspace, type FocusScrollRequest } from './components/GanttWorkspace';
 import { ImportBackupModal } from './components/ImportBackupModal';
@@ -16,9 +17,16 @@ import { TemplateEditorModal } from './components/TemplateEditorModal';
 import { TemplatesView } from './components/TemplatesView';
 import { TopHeader } from './components/TopHeader';
 import { PREDEFINED_TEMPLATES } from './data/predefinedTemplates';
-import type { FitoutProject, GanttTask, ProgramTemplate } from './types/gantt';
+import type {
+  AiChatMessage,
+  AiGanttChange,
+  FitoutProject,
+  GanttTask,
+  ProgramTemplate,
+} from './types/gantt';
 import { RotateCcw } from 'lucide-react';
 import {
+  applyAiGanttChanges,
   computeProjectSummary,
   diffDays,
   extractTemplateFromProject,
@@ -74,6 +82,10 @@ export default function App() {
   const [templateEditor, setTemplateEditor] = useState<{
     template?: ProgramTemplate | null;
   } | null>(null);
+  const [aiChatOpen, setAiChatOpen] = useState(false);
+  const [aiMessagesByProject, setAiMessagesByProject] = useState<
+    Record<string, AiChatMessage[]>
+  >({});
   const [undoToast, setUndoToast] = useState<{
     label: string;
     projectSnapshot: FitoutProject;
@@ -98,7 +110,8 @@ export default function App() {
         !showExportModal &&
         !showImportModal &&
         !newProjectModal &&
-        !templateEditor
+        !templateEditor &&
+        !aiChatOpen
       ) {
         setIsFullscreen(false);
       }
@@ -113,6 +126,7 @@ export default function App() {
     showImportModal,
     newProjectModal,
     templateEditor,
+    aiChatOpen,
   ]);
 
   useEffect(() => {
@@ -306,6 +320,30 @@ export default function App() {
     triggerScrollToDate(newStartDate);
   };
 
+  const handleApplyAiChanges = (messageId: string, changes: AiGanttChange[]) => {
+    if (!activeProject) return;
+    const { project: optimizedProject, appliedCount, firstAffectedTaskId, firstAffectedStartDate } =
+      applyAiGanttChanges(activeProject, changes);
+
+    if (appliedCount === 0) return;
+
+    setUndoToast({
+      label: `Optimización IA aplicada (${appliedCount} ${appliedCount === 1 ? 'cambio' : 'cambios'})`,
+      projectSnapshot: activeProject,
+    });
+    updateActiveProject(() => optimizedProject);
+    setAiMessagesByProject((prev) => ({
+      ...prev,
+      [activeProject.id]: (prev[activeProject.id] ?? []).map((m) =>
+        m.id === messageId ? { ...m, applied: true } : m
+      ),
+    }));
+
+    if (firstAffectedStartDate) {
+      triggerScrollToDate(firstAffectedStartDate, firstAffectedTaskId);
+    }
+  };
+
   const handleCreateProject = (data: {
     template: ProgramTemplate;
     name: string;
@@ -391,6 +429,7 @@ export default function App() {
           onSaveAsTemplate={handleSaveCurrentProjectAsTemplate}
           onOpenMobileMenu={() => setMobileMenuOpen(true)}
           onOpenImportProject={() => setShowImportModal(true)}
+          onOpenAiAssistant={() => setAiChatOpen(true)}
           isFullscreen={isFullscreen}
           onToggleFullscreen={() => setIsFullscreen((prev) => !prev)}
           isDark={isDark}
@@ -510,6 +549,29 @@ export default function App() {
           initialTemplate={templateEditor.template}
           onSave={handleSaveTemplate}
           onClose={() => setTemplateEditor(null)}
+        />
+      )}
+
+      {/* AI Gantt Assistant Drawer */}
+      {aiChatOpen && activeProject && (
+        <AiAssistantDrawer
+          project={activeProject}
+          todayIso={todayIso}
+          messages={aiMessagesByProject[activeProject.id] ?? []}
+          onAddMessage={(msg) =>
+            setAiMessagesByProject((prev) => ({
+              ...prev,
+              [activeProject.id]: [...(prev[activeProject.id] ?? []), msg],
+            }))
+          }
+          onApplyChanges={handleApplyAiChanges}
+          onClearChat={() =>
+            setAiMessagesByProject((prev) => ({
+              ...prev,
+              [activeProject.id]: [],
+            }))
+          }
+          onClose={() => setAiChatOpen(false)}
         />
       )}
 

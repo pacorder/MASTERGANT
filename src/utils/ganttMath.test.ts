@@ -2,6 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   addDays,
+  applyAiGanttChanges,
+  buildMonthSpans,
+  buildYearSpans,
   computeDraggedDates,
   computePhaseProgress,
   computeProjectSummary,
@@ -310,4 +313,93 @@ test('computeScrollLeftForDate positions target date accurately and clamps to ze
   assert.equal(computeScrollLeftForDate('2026-11-02', '2026-11-02', 34, 48), 0);
   assert.equal(computeScrollLeftForDate('2026-11-02', '2026-10-30', 34, 48), 0);
 });
+
+test('buildMonthSpans and buildYearSpans group timeline days across months and years accurately', () => {
+  // 2026-11-25 through 2027-01-05 = 6 days in Nov + 31 in Dec + 5 in Jan = 42 days
+  const months = buildMonthSpans('2026-11-25', 42);
+  assert.equal(months.length, 3);
+  assert.deepEqual(
+    months.map((m) => ({ key: m.key, label: m.label, dayCount: m.dayCount })),
+    [
+      { key: '2026-11', label: 'Noviembre 2026', dayCount: 6 },
+      { key: '2026-12', label: 'Diciembre 2026', dayCount: 31 },
+      { key: '2027-01', label: 'Enero 2027', dayCount: 5 },
+    ]
+  );
+
+  const years = buildYearSpans('2026-11-25', 42);
+  assert.deepEqual(years, [
+    { label: '2026', startIndex: 0, dayCount: 37 },
+    { label: '2027', startIndex: 37, dayCount: 5 },
+  ]);
+});
+
+
+test('applyAiGanttChanges applies updates, additions, deletions and ignores invalid entries', () => {
+  const [officeProj] = createInitialProjects('2026-11-27');
+  const lightingTask = officeProj.tasks.find((t) => t.name.includes('Lighting'));
+  const ancillaryTask = officeProj.tasks.find((t) => t.name.includes('Ancillary'));
+  assert.ok(lightingTask);
+  assert.ok(ancillaryTask);
+
+  const result = applyAiGanttChanges(
+    officeProj,
+    [
+      {
+        action: 'update',
+        taskId: lightingTask.id,
+        taskName: lightingTask.name,
+        startDate: '2026-12-01',
+        durationDays: 6,
+        reason: 'Solapamiento seguro con cierre MEP',
+      },
+      {
+        action: 'add',
+        taskName: 'Hito: Pre-entrega técnica MEP',
+        phaseId: lightingTask.phaseId,
+        startDate: '2026-12-06',
+        durationDays: 1,
+        isMilestone: true,
+        assignee: 'ITO',
+        reason: 'Control intermedio de calidad',
+      },
+      {
+        action: 'delete',
+        taskId: ancillaryTask.id,
+        taskName: ancillaryTask.name,
+        reason: 'Consolidar en mobiliario suelto',
+      },
+      {
+        action: 'update',
+        taskId: 'non-existent-id',
+        taskName: 'Inexistente',
+        startDate: 'invalid-date',
+        reason: 'Debe ignorarse sin fallar',
+      },
+    ],
+    'tk-test-ai'
+  );
+
+  assert.equal(result.appliedCount, 3);
+  assert.equal(result.firstAffectedTaskId, lightingTask.id);
+  assert.equal(result.firstAffectedStartDate, '2026-12-01');
+
+  const updatedLighting = result.project.tasks.find((t) => t.id === lightingTask.id);
+  assert.ok(updatedLighting);
+  assert.equal(updatedLighting.startDate, '2026-12-01');
+  assert.equal(updatedLighting.durationDays, 6);
+
+  const addedMilestone = result.project.tasks.find((t) =>
+    t.name.includes('Pre-entrega técnica MEP')
+  );
+  assert.ok(addedMilestone);
+  assert.equal(addedMilestone.isMilestone, true);
+  assert.equal(addedMilestone.durationDays, 1);
+
+  assert.equal(
+    result.project.tasks.some((t) => t.id === ancillaryTask.id),
+    false
+  );
+});
+
 

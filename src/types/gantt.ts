@@ -65,5 +65,33 @@ export interface ProjectSummary {
   nextMilestone: GanttTask | null;
 }
 
-export type TimelineScale = 'days' | 'weeks';
+export type TimelineScale = 'days' | 'weeks' | 'months';
 export type TaskFilterMode = 'all' | 'active' | 'risk' | 'milestones';
+
+export type AiGanttChangeAction = 'update' | 'add' | 'delete';
+
+export interface AiGanttChange {
+  action: AiGanttChangeAction;
+  taskId?: string;
+  taskName: string;
+  phaseId?: string;
+  startDate?: string;
+  durationDays?: number;
+  progress?: number;
+  isMilestone?: boolean;
+  assignee?: string;
+  notes?: string;
+  reason: string;
+}
+
+export interface AiChatMessage {
+  id: string;
+  role: 'user' | 'assistant';
+  text: string;
+  optimizationSummary?: string;
+  changes?: AiGanttChange[];
+  applied?: boolean;
+  error?: boolean;
+  createdAt: string;
+}
+

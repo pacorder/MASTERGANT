@@ -1,5 +1,6 @@
 import { BookmarkPlus, Download, Maximize2, Menu, Minimize2, Moon, Sun, Upload } from 'lucide-react';
 import type { FitoutProject } from '../types/gantt';
+import { BrandIcon } from './BrandIcon';
 import type { AppSection } from './Sidebar';
 
 interface TopHeaderProps {
@@ -9,6 +10,7 @@ interface TopHeaderProps {
   onSaveAsTemplate: () => void;
   onOpenMobileMenu: () => void;
   onOpenImportProject: () => void;
+  onOpenAiAssistant?: () => void;
   isFullscreen: boolean;
   onToggleFullscreen: () => void;
   isDark: boolean;
@@ -42,9 +44,12 @@ export function TopHeader({
         )}
 
         {isFullscreen && (
-          <span className="font-display text-sm font-bold tracking-tight text-slate-900 dark:text-white whitespace-nowrap pr-2 border-r border-slate-200 dark:border-slate-700 hidden sm:inline">
-            CronoFit
-          </span>
+          <div className="hidden sm:inline-flex items-center gap-2 pr-2.5 border-r border-slate-200 dark:border-slate-700 shrink-0">
+            <BrandIcon className="w-6 h-6 shrink-0" />
+            <span className="font-display text-sm font-bold tracking-tight text-slate-900 dark:text-white whitespace-nowrap">
+              CronoFit
+            </span>
+          </div>
         )}
 
         {activeSection === 'gantt' && project ? (

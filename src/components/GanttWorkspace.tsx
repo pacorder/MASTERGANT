@@ -19,7 +19,9 @@ import type {
 } from '../types/gantt';
 import {
   addDays,
+  buildMonthSpans,
   buildWeekSpans,
+  buildYearSpans,
   clampProgress,
   computeDraggedDates,
   computePhaseProgress,
@@ -135,10 +137,18 @@ export function GanttWorkspace({
       ? diffDays(project.startDate, draftProjectStart)
       : 0;
 
-  const dayWidth = scale === 'days' ? 34 : 18;
+  const dayWidth = scale === 'days' ? 34 : scale === 'weeks' ? 18 : 10;
   const bounds = useMemo(() => getTimelineBounds(project, todayIso), [project, todayIso]);
   const weekSpans = useMemo(
     () => buildWeekSpans(bounds.timelineStart, bounds.totalDays),
+    [bounds.timelineStart, bounds.totalDays]
+  );
+  const monthSpans = useMemo(
+    () => buildMonthSpans(bounds.timelineStart, bounds.totalDays),
+    [bounds.timelineStart, bounds.totalDays]
+  );
+  const yearSpans = useMemo(
+    () => buildYearSpans(bounds.timelineStart, bounds.totalDays),
     [bounds.timelineStart, bounds.totalDays]
   );
 
@@ -471,28 +481,26 @@ export function GanttWorkspace({
             aria-label="Escala temporal"
             className="flex items-center gap-0.5 p-0.5 bg-slate-100 dark:bg-slate-800 rounded-md border border-slate-200/60 dark:border-slate-700"
           >
-            <button
-              type="button"
-              onClick={() => setScale('days')}
-              className={`px-2.5 py-1 text-xs font-medium rounded transition-colors whitespace-nowrap ${
-                scale === 'days'
-                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
-              }`}
-            >
-              Días
-            </button>
-            <button
-              type="button"
-              onClick={() => setScale('weeks')}
-              className={`px-2.5 py-1 text-xs font-medium rounded transition-colors whitespace-nowrap ${
-                scale === 'weeks'
-                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
-              }`}
-            >
-              Semanas
-            </button>
+            {(
+              [
+                ['days', 'Días'],
+                ['weeks', 'Semanas'],
+                ['months', 'Meses'],
+              ] as const
+            ).map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                onClick={() => setScale(key)}
+                className={`px-2.5 py-1 text-xs font-medium rounded transition-colors whitespace-nowrap ${
+                  scale === key
+                    ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
           </div>
 
           {/* Project Start Date Rescheduler */}
@@ -858,54 +866,159 @@ export function GanttWorkspace({
               className="h-12 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 sticky top-0 z-10 flex flex-col"
               style={{ width: timelinePixelWidth }}
             >
-              {/* Weeks Row */}
-              <div className="h-6 flex border-b border-slate-200/70 dark:border-slate-800">
-                {weekSpans.map((span) => (
-                  <div
-                    key={span.label}
-                    style={{ width: span.dayCount * dayWidth }}
-                    className="border-r border-slate-200 dark:border-slate-800 px-2 flex items-center text-[11px] font-medium text-slate-600 dark:text-slate-300 truncate"
-                  >
-                    {span.label}
+              {scale === 'days' && (
+                <>
+                  {/* Top Row: Weeks */}
+                  <div className="h-6 flex border-b border-slate-200/70 dark:border-slate-800">
+                    {weekSpans.map((span) => (
+                      <div
+                        key={span.label}
+                        style={{ width: span.dayCount * dayWidth }}
+                        className="border-r border-slate-200 dark:border-slate-800 px-2 flex items-center text-[11px] font-medium text-slate-600 dark:text-slate-300 truncate"
+                      >
+                        {span.label}
+                      </div>
+                    ))}
                   </div>
-                ))}
-              </div>
 
-              {/* Days Row */}
-              <div className="h-6 flex">
-                {dayColumns.map((col) => (
-                  <div
-                    key={col.iso}
-                    style={{ width: dayWidth }}
-                    className={`border-r border-slate-100 dark:border-slate-800/80 flex items-center justify-center font-mono tabular-nums text-[10px] ${
-                      col.isToday
-                        ? 'bg-red-50 dark:bg-red-950/60 text-red-700 dark:text-red-400 font-bold'
-                        : col.isWeekend
-                        ? 'bg-slate-100/70 dark:bg-slate-800/60 text-slate-400 dark:text-slate-500'
-                        : 'text-slate-500 dark:text-slate-400'
-                    }`}
-                  >
-                    {scale === 'days' ? col.dayNum : col.dayNum % 2 === 1 ? col.dayNum : ''}
+                  {/* Bottom Row: Days */}
+                  <div className="h-6 flex">
+                    {dayColumns.map((col) => (
+                      <div
+                        key={col.iso}
+                        style={{ width: dayWidth }}
+                        className={`border-r border-slate-100 dark:border-slate-800/80 flex items-center justify-center font-mono tabular-nums text-[10px] ${
+                          col.isToday
+                            ? 'bg-red-50 dark:bg-red-950/60 text-red-700 dark:text-red-400 font-bold'
+                            : col.isWeekend
+                            ? 'bg-slate-100/70 dark:bg-slate-800/60 text-slate-400 dark:text-slate-500'
+                            : 'text-slate-500 dark:text-slate-400'
+                        }`}
+                      >
+                        {col.dayNum}
+                      </div>
+                    ))}
                   </div>
-                ))}
-              </div>
+                </>
+              )}
+
+              {scale === 'weeks' && (
+                <>
+                  {/* Top Row: Months */}
+                  <div className="h-6 flex border-b border-slate-200/70 dark:border-slate-800">
+                    {monthSpans.map((span) => (
+                      <div
+                        key={span.key}
+                        style={{ width: span.dayCount * dayWidth }}
+                        className="border-r border-slate-200 dark:border-slate-800 px-2 flex items-center text-[11px] font-medium text-slate-600 dark:text-slate-300 truncate"
+                      >
+                        {span.dayCount < 10 ? span.shortLabel : span.label}
+                      </div>
+                    ))}
+                  </div>
+
+                  {/* Bottom Row: Weeks (no days) */}
+                  <div className="h-6 flex">
+                    {weekSpans.map((span) => {
+                      const isCurrentWeek = todayIso >= span.startIso && todayIso <= span.endIso;
+                      return (
+                        <div
+                          key={span.label}
+                          style={{ width: span.dayCount * dayWidth }}
+                          className={`border-r border-slate-200 dark:border-slate-800 px-2 flex items-center font-mono tabular-nums text-[10px] truncate ${
+                            isCurrentWeek
+                              ? 'bg-red-50/80 dark:bg-red-950/50 text-red-700 dark:text-red-400 font-semibold'
+                              : 'text-slate-500 dark:text-slate-400'
+                          }`}
+                        >
+                          {span.shortLabel}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </>
+              )}
+
+              {scale === 'months' && (
+                <>
+                  {/* Top Row: Years */}
+                  <div className="h-6 flex border-b border-slate-200/70 dark:border-slate-800">
+                    {yearSpans.map((span) => (
+                      <div
+                        key={span.label}
+                        style={{ width: span.dayCount * dayWidth }}
+                        className="border-r border-slate-200 dark:border-slate-800 px-2.5 flex items-center text-[11px] font-medium text-slate-600 dark:text-slate-300 truncate"
+                      >
+                        {span.label}
+                      </div>
+                    ))}
+                  </div>
+
+                  {/* Bottom Row: Months */}
+                  <div className="h-6 flex">
+                    {monthSpans.map((span) => {
+                      const isCurrentMonth = todayIso >= span.startIso && todayIso <= span.endIso;
+                      return (
+                        <div
+                          key={span.key}
+                          style={{ width: span.dayCount * dayWidth }}
+                          className={`border-r border-slate-200 dark:border-slate-800 px-2.5 flex items-center text-[11px] font-medium truncate ${
+                            isCurrentMonth
+                              ? 'bg-red-50/80 dark:bg-red-950/50 text-red-700 dark:text-red-400 font-semibold'
+                              : 'text-slate-600 dark:text-slate-300'
+                          }`}
+                        >
+                          {span.dayCount < 10 ? span.shortMonthLabel : span.monthLabel}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </>
+              )}
             </div>
 
             {/* Timeline Grid & Bars */}
             <div className="relative" style={{ width: timelinePixelWidth }}>
               {/* Vertical Background Grid Columns */}
-              <div className="absolute inset-0 flex pointer-events-none">
-                {dayColumns.map((col) => (
-                  <div
-                    key={col.iso}
-                    style={{ width: dayWidth }}
-                    className={`h-full border-r ${
-                      col.isWeekend
-                        ? 'bg-slate-50/70 dark:bg-slate-800/25 border-slate-100 dark:border-slate-800/60'
-                        : 'border-slate-100/80 dark:border-slate-800/50'
-                    }`}
-                  />
-                ))}
+              <div
+                data-testid="gantt-grid-columns"
+                data-scale={scale}
+                className="absolute inset-0 flex pointer-events-none"
+              >
+                {scale === 'days' &&
+                  dayColumns.map((col) => (
+                    <div
+                      key={col.iso}
+                      style={{ width: dayWidth }}
+                      className={`h-full border-r ${
+                        col.isWeekend
+                          ? 'bg-slate-50/70 dark:bg-slate-800/25 border-slate-100 dark:border-slate-800/60'
+                          : 'border-slate-100/80 dark:border-slate-800/50'
+                      }`}
+                    />
+                  ))}
+
+                {scale === 'weeks' &&
+                  weekSpans.map((span, idx) => (
+                    <div
+                      key={span.label}
+                      style={{ width: span.dayCount * dayWidth }}
+                      className={`h-full border-r border-slate-200/75 dark:border-slate-800/75 ${
+                        idx % 2 === 1 ? 'bg-slate-50/60 dark:bg-slate-800/20' : ''
+                      }`}
+                    />
+                  ))}
+
+                {scale === 'months' &&
+                  monthSpans.map((span, idx) => (
+                    <div
+                      key={span.key}
+                      style={{ width: span.dayCount * dayWidth }}
+                      className={`h-full border-r border-slate-200/80 dark:border-slate-800/80 ${
+                        idx % 2 === 1 ? 'bg-slate-50/60 dark:bg-slate-800/20' : ''
+                      }`}
+                    />
+                  ))}
               </div>
 
               {/* Today Reference Vertical Line */}
